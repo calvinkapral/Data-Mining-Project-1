@@ -1,0 +1,864 @@
+---
+title: "Project1_DM"
+output:
+  pdf_document: default
+  html_document: default
+date: "2025-10-14"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+
+```
+Problem 1.1
+```{r}
+# ============================================
+# Project 1 Part A — Q1 Univariate Linear Models
+# One script to redo everything and print answers
+# ============================================
+
+data_path <- "/Users/calvinkapral/Downloads/Concrete_Data.csv"  # change if needed
+df <- read.csv(data_path, header = TRUE, check.names = TRUE)
+
+# Match UCI order & give explicit names
+colnames(df) <- c(
+  "Cement",
+  "Blast Furnace Slag",
+  "Fly Ash",
+  "Water",
+  "Superplasticizer",
+  "Coarse Aggregate",
+  "Fine Aggregate",
+  "Age",
+  "Concrete Compressive Strength"
+)
+
+# -------------------------------
+# Train / Test split
+# -------------------------------
+test_idx <- 501:630
+train_df <- df[-test_idx, ]
+test_df  <- df[test_idx, ]
+
+y_train <- train_df[["Concrete Compressive Strength"]]
+y_test  <- test_df[["Concrete Compressive Strength"]]
+
+predictors <- setdiff(names(df), "Concrete Compressive Strength")
+
+# -------------------------------
+# Standardize function (train stats only)
+# -------------------------------
+standardize_vector <- function(x_train, x_test) {
+  mu <- mean(x_train, na.rm = TRUE)
+  sdv <- sd(x_train, na.rm = TRUE)
+  if (sdv == 0) {
+    xtr <- rep(0, length(x_train))
+    xte <- rep(0, length(x_test))
+  } else {
+    xtr <- (x_train - mu) / sdv
+    xte <- (x_test  - mu) / sdv
+  }
+  list(xtr = xtr, xte = xte, mean = mu, sd = sdv)
+}
+
+# -------------------------------
+# Gradient Descent (Univariate)
+# -------------------------------
+fit_gd <- function(x, y, alpha, max_iter = 20000, tol = 1e-8) {
+  n <- length(y)
+  b0 <- 0
+  b1 <- 0
+  prev_mse <- Inf
+  
+  for (i in 1:max_iter) {
+    yhat <- b0 + b1 * x
+    err <- yhat - y
+    grad_b0 <- (2 / n) * sum(err)
+    grad_b1 <- (2 / n) * sum(err * x)
+    b0 <- b0 - alpha * grad_b0
+    b1 <- b1 - alpha * grad_b1
+    
+    mse <- mean((yhat - y)^2)
+    if (abs(prev_mse - mse) < tol) break
+    prev_mse <- mse
+  }
+  list(b0 = b0, b1 = b1, iter = i, train_mse = prev_mse)
+}
+
+# -------------------------------
+# Variance Explained (VE)
+# -------------------------------
+variance_explained <- function(y_true, y_pred) {
+  sse <- sum((y_true - y_pred)^2)
+  sst <- sum((y_true - mean(y_true))^2)
+  if (sst == 0) return(NA_real_)
+  1 - sse / sst
+}
+
+# -------------------------------
+# Hyperparameter search space
+# -------------------------------
+alpha_grid <- c(1e-3, 5e-3, 1e-2, 5e-2, 0.1, 0.2, 0.3, 0.5)
+iter_grid  <- c(1000, 3000, 10000, 20000, 50000)
+
+# -------------------------------
+# Loop over predictors
+# -------------------------------
+results <- data.frame()
+
+for (col in predictors) {
+  xtr_raw <- train_df[[col]]
+  xte_raw <- test_df[[col]]
+  
+  pp <- standardize_vector(xtr_raw, xte_raw)
+  xtr <- pp$xtr
+  xte <- pp$xte
+  
+  best <- NULL
+  
+  for (a in alpha_grid) {
+    for (mxi in iter_grid) {
+      fit <- fit_gd(xtr, y_train, alpha = a, max_iter = mxi)
+      yhat_train <- fit$b0 + fit$b1 * xtr
+      yhat_test  <- fit$b0 + fit$b1 * xte
+      
+      ve_train <- variance_explained(y_train, yhat_train)
+      ve_test  <- variance_explained(y_test,  yhat_test)
+      mse_test <- mean((yhat_test - y_test)^2)
+      
+      rec <- list(
+        Predictor = col,
+        Alpha = a,
+        MaxIters = mxi,
+        Epochs_Run = fit$iter,
+        b0 = fit$b0,
+        m = fit$b1,
+        Train_MSE = fit$train_mse,
+        Test_MSE = mse_test,
+        VE_Train = ve_train,
+        VE_Test = ve_test
+      )
+      
+      if (is.null(best) || (is.finite(ve_test) && ve_test > best$VE_Test)) {
+        best <- rec
+      }
+    }
+  }
+  
+  best$Positive_VE <- is.finite(best$VE_Test) && (best$VE_Test > 0)
+  results <- rbind(results, as.data.frame(best, check.names = FALSE))
+}
+
+# Sort by VE_Test (descending)
+results <- results[order(-results$VE_Test), ]
+print(results, row.names = FALSE)
+
+
+
+
+```
+
+Problem 1.2
+```{r}
+# ============================================================
+# Q1.2  –  Gradient Descent Univariate Linear Regression
+# ============================================================
+
+data_path <- "/Users/calvinkapral/Downloads/Concrete_Data.csv"  # change if needed
+df <- read.csv(data_path, header = TRUE, check.names = TRUE)
+
+# Match UCI order & give explicit names
+colnames(df) <- c(
+  "Cement",
+  "Blast Furnace Slag",
+  "Fly Ash",
+  "Water",
+  "Superplasticizer",
+  "Coarse Aggregate",
+  "Fine Aggregate",
+  "Age",
+  "Concrete Compressive Strength"
+)
+
+# ------------------------------------------------------------
+# Split into training and testing sets
+# ------------------------------------------------------------
+test_idx <- 501:630
+train_df <- df[-test_idx, ]
+test_df  <- df[test_idx, ]
+
+y_train <- train_df[["Concrete Compressive Strength"]]
+y_test  <- test_df[["Concrete Compressive Strength"]]
+
+predictors <- setdiff(names(df), "Concrete Compressive Strength")
+
+# ------------------------------------------------------------
+# Gradient Descent Function (Univariate)
+# ------------------------------------------------------------
+fit_gd <- function(x, y, max_iter = 20000, tol = 1e-8) {
+  n <- length(y)
+  b0 <- 0
+  b1 <- 0
+  
+  # safe step size: half of theoretical 1/L
+  L <- (2 / n) * sum(x^2)
+  alpha <- ifelse(L == 0, 1, 0.5 / L)
+  
+  prev_mse <- Inf
+  
+  for (i in 1:max_iter) {
+    y_hat <- b0 + b1 * x
+    err <- y_hat - y
+    grad_b0 <- (2 / n) * sum(err)
+    grad_b1 <- (2 / n) * sum(err * x)
+    b0 <- b0 - alpha * grad_b0
+    b1 <- b1 - alpha * grad_b1
+    
+    mse <- mean((y_hat - y)^2)
+    if (abs(prev_mse - mse) < tol) break
+    prev_mse <- mse
+  }
+  
+  list(b0 = b0, b1 = b1, alpha = alpha, iter = i, mse_train = mse)
+}
+
+# ------------------------------------------------------------
+# Variance Explained (VE)
+# ------------------------------------------------------------
+variance_explained <- function(y_true, y_pred) {
+  sse <- sum((y_true - y_pred)^2)
+  sst <- sum((y_true - mean(y_true))^2)
+  if (sst == 0) return(NA)
+  1 - sse / sst
+}
+
+# ------------------------------------------------------------
+# Loop over all predictors
+# ------------------------------------------------------------
+results <- data.frame()
+
+for (col in predictors) {
+  x_train <- train_df[[col]]
+  x_test  <- test_df[[col]]
+  
+  model <- fit_gd(x_train, y_train)
+  yhat_train <- model$b0 + model$b1 * x_train
+  yhat_test  <- model$b0 + model$b1 * x_test
+  
+  ve_train <- variance_explained(y_train, yhat_train)
+  ve_test  <- variance_explained(y_test, yhat_test)
+  mse_test <- mean((yhat_test - y_test)^2)
+  
+  results <- rbind(
+    results,
+    data.frame(
+      Predictor = col,
+      Alpha_Used = model$alpha,
+      Epochs_Run = model$iter,
+      b = model$b0,
+      m = model$b1,
+      Train_MSE = model$mse_train,
+      Test_MSE = mse_test,
+      VE_Train = ve_train,
+      VE_Test = ve_test,
+      Positive_VE = ve_test > 0
+    )
+  )
+}
+
+# ------------------------------------------------------------
+# Order by VE_Test descending and inspect
+# ------------------------------------------------------------
+results <- results[order(-results$VE_Test), ]
+print(results)
+```
+
+```{r}
+
+
+# Q2.1 Code Test 1
+x <- c(3, 4, 5)
+y <- 4
+alpha <- 0.1
+
+# initialize parameters
+b <- c(b0 = 1, b1 = 1, b2 = 1, b3 = 1)
+
+# prediction
+y_hat <- b[1] + sum(b[2:4] * x)
+
+# error
+error <- y_hat - y
+
+# gradients
+grad_b0 <- 2 * error
+grad_b <- 2 * error * x
+
+# update
+b[1] <- b[1] - alpha * grad_b0
+b[2:4] <- b[2:4] - alpha * grad_b
+
+# print result
+
+```
+2.2
+
+```{r}
+
+#Q2.2
+
+
+X <- matrix(c(3,4,4,
+              4,2,1,
+              10,2,5,
+              3,4,5,
+              11,1,1), ncol=3, byrow=TRUE)
+y <- c(3,2,8,4,5)
+alpha <- 0.1
+b0 <- 1; m <- c(1,1,1)
+yhat <- b0 + X %*% m
+err <- as.vector(yhat - y)
+n <- length(y)
+grad_b0 <- (2/n) * sum(err)
+grad_m <- (2/n) * colSums(err * X)
+b0 <- b0 - alpha * grad_b0
+m <- m - alpha * grad_m
+c(b0=b0, m1=m[1], m2=m[2], m3=m[3])
+```
+2.3
+```{r}
+
+#Q2.3
+
+
+
+data_path <- "/Users/calvinkapral/Downloads/Concrete_Data.csv"  # change if needed
+df <- read.csv(data_path, header = TRUE, check.names = TRUE)
+
+# Match UCI order & explicit names
+colnames(df) <- c(
+  "Cement",
+  "Blast Furnace Slag",
+  "Fly Ash",
+  "Water",
+  "Superplasticizer",
+  "Coarse Aggregate",
+  "Fine Aggregate",
+  "Age",
+  "Concrete Compressive Strength"
+)
+
+# -------------------------------
+# Split
+# -------------------------------
+test_idx <- 501:630
+train_df <- df[-test_idx, ]
+test_df  <- df[test_idx, ]
+
+y_train <- train_df[["Concrete Compressive Strength"]]
+y_test  <- test_df[["Concrete Compressive Strength"]]
+
+X_train_raw <- as.matrix(train_df[, setdiff(names(df), "Concrete Compressive Strength")])
+X_test_raw  <- as.matrix(test_df[,  setdiff(names(df), "Concrete Compressive Strength")])
+
+# -------------------------------
+# Standardize predictors using TRAIN stats only
+# -------------------------------
+mu <- colMeans(X_train_raw)
+sdv <- apply(X_train_raw, 2, sd)
+
+# guard against any zero-variance column
+sdv[sdv == 0] <- 1
+
+X_train <- scale(X_train_raw, center = mu, scale = sdv)
+X_test  <- scale(X_test_raw,  center = mu, scale = sdv)
+
+# -------------------------------
+# Helpers
+# -------------------------------
+variance_explained <- function(y_true, y_pred) {
+  sse <- sum((y_true - y_pred)^2)
+  sst <- sum((y_true - mean(y_true))^2)
+  if (sst == 0) return(NA_real_)
+  1 - sse / sst
+}
+
+# Batch GD for multivariate: y_hat = b0 + X %*% m
+fit_gd_multi <- function(X, y, alpha, max_iter = 50000, tol = 1e-8) {
+  n <- nrow(X)
+  p <- ncol(X)
+  b0 <- 0
+  m  <- rep(0, p)
+  prev_mse <- Inf
+  iters <- 0
+  
+  for (i in 1:max_iter) {
+    yhat <- as.vector(b0 + X %*% m)
+    err  <- yhat - y
+    # gradients
+    grad_b0 <- (2 / n) * sum(err)
+    grad_m  <- (2 / n) * crossprod(X, err)  # p x 1
+    # update
+    b0 <- b0 - alpha * grad_b0
+    m  <- m  - alpha * as.vector(grad_m)
+    # early stopping
+    mse <- mean(err^2)
+    if (abs(prev_mse - mse) < tol) { iters <- i; break }
+    prev_mse <- mse
+    iters <- i
+  }
+  list(b0 = b0, m = m, train_mse = prev_mse, epochs = iters)
+}
+
+# -------------------------------
+# Hyperparameter search
+# (standardized X allows moderately large alphas)
+# -------------------------------
+alpha_grid <- c(1e-3, 5e-3, 1e-2, 5e-2, 0.1, 0.2, 0.3)
+iter_grid  <- c(2000, 10000, 30000, 50000)
+
+best <- NULL
+for (a in alpha_grid) {
+  for (mx in iter_grid) {
+    fit <- fit_gd_multi(X_train, y_train, alpha = a, max_iter = mx)
+    yhat_tr <- as.vector(fit$b0 + X_train %*% fit$m)
+    yhat_te <- as.vector(fit$b0 + X_test  %*% fit$m)
+    ve_tr <- variance_explained(y_train, yhat_tr)
+    ve_te <- variance_explained(y_test,  yhat_te)
+    mse_te <- mean((yhat_te - y_test)^2)
+    
+    rec <- list(
+      Alpha = a,
+      MaxIters = mx,
+      Epochs_Run = fit$epochs,
+      b = fit$b0,
+      m = fit$m,
+      Train_MSE = fit$train_mse,
+      Test_MSE = mse_te,
+      VE_Train = ve_tr,
+      VE_Test = ve_te
+    )
+    if (is.null(best) || (is.finite(ve_te) && ve_te > best$VE_Test)) best <- rec
+  }
+}
+
+# -------------------------------
+# Report best model
+# -------------------------------
+cat("\n=== Best multivariate GD model (all 8 predictors) ===\n")
+cat(sprintf("Alpha: %g | MaxIters: %d | Epochs_Run: %d\n", best$Alpha, best$MaxIters, best$Epochs_Run))
+cat(sprintf("VE_Train: %.4f | VE_Test: %.4f | Test_MSE: %.4f\n | Train_MSE : %4f\n", best$VE_Train, best$VE_Test, best$Test_MSE, best$Train_MSE))
+cat(sprintf("Intercept b: %.6f\n", best$b))
+cat("Coefficients m (order = columns of X):\n")
+print(setNames(round(best$m, 6), colnames(X_train)))
+
+
+
+
+```
+2.4
+```{r}
+
+data_path <- "/Users/calvinkapral/Downloads/Concrete_Data.csv"  # change if needed
+df <- read.csv(data_path, header = TRUE, check.names = TRUE)
+
+# Match UCI order & explicit names
+colnames(df) <- c(
+  "Cement",
+  "Blast Furnace Slag",
+  "Fly Ash",
+  "Water",
+  "Superplasticizer",
+  "Coarse Aggregate",
+  "Fine Aggregate",
+  "Age",
+  "Concrete Compressive Strength"
+)
+
+# -------------------------------
+# Split
+# -------------------------------
+test_idx <- 501:630
+train_df <- df[-test_idx, ]
+test_df  <- df[test_idx, ]
+
+y_train <- train_df[["Concrete Compressive Strength"]]
+y_test  <- test_df[["Concrete Compressive Strength"]]
+
+X_train <- as.matrix(train_df[, setdiff(names(df), "Concrete Compressive Strength")])
+X_test  <- as.matrix(test_df[,  setdiff(names(df), "Concrete Compressive Strength")])
+
+# -------------------------------
+# Helpers
+# -------------------------------
+variance_explained <- function(y_true, y_pred) {
+  sse <- sum((y_true - y_pred)^2)
+  sst <- sum((y_true - mean(y_true))^2)
+  if (sst == 0) return(NA_real_)
+  1 - sse / sst
+}
+
+# Gradient Descent (Batch)
+fit_gd_multi <- function(X, y, alpha, max_iter = 50000, tol = 1e-8) {
+  n <- nrow(X)
+  p <- ncol(X)
+  b0 <- 0
+  m  <- rep(0, p)
+  prev_mse <- Inf
+  iters <- 0
+  
+  for (i in 1:max_iter) {
+    yhat <- as.vector(b0 + X %*% m)
+    err  <- yhat - y
+    grad_b0 <- (2 / n) * sum(err)
+    grad_m  <- (2 / n) * crossprod(X, err)
+    b0 <- b0 - alpha * grad_b0
+    m  <- m  - alpha * as.vector(grad_m)
+    
+    mse <- mean(err^2)
+if (is.finite(prev_mse) && is.finite(mse) && abs(prev_mse - mse) < tol) break
+    prev_mse <- mse
+  
+  }
+  list(b0 = b0, m = m, train_mse = prev_mse, epochs = iters)
+}
+
+# -------------------------------
+# Hyperparameter search (raw data needs smaller alpha!)
+# -------------------------------
+alpha_grid <- c(1e-8, 5e-8, 1e-7, 5e-7, 1e-6, 5e-6, 1e-5)
+iter_grid  <- c(5000, 10000, 30000, 50000, 80000)
+
+best <- NULL
+for (a in alpha_grid) {
+  for (mx in iter_grid) {
+    fit <- fit_gd_multi(X_train, y_train, alpha = a, max_iter = mx)
+    yhat_tr <- as.vector(fit$b0 + X_train %*% fit$m)
+    yhat_te <- as.vector(fit$b0 + X_test  %*% fit$m)
+    ve_tr <- variance_explained(y_train, yhat_tr)
+    ve_te <- variance_explained(y_test,  yhat_te)
+    mse_te <- mean((yhat_te - y_test)^2)
+    
+    rec <- list(
+      Alpha = a,
+      MaxIters = mx,
+      Epochs_Run = fit$epochs,
+      b = fit$b0,
+      m = fit$m,
+      Train_MSE = fit$train_mse,
+      Test_MSE = mse_te,
+      VE_Train = ve_tr,
+      VE_Test = ve_te
+    )
+    if (is.null(best) || (is.finite(ve_te) && ve_te > best$VE_Test)) best <- rec
+  }
+}
+
+# -------------------------------
+# Report best model
+# -------------------------------
+cat("\n=== Best multivariate GD model (RAW predictors) ===\n")
+cat(sprintf("Alpha: %g | MaxIters: %d | Epochs_Run: %d\n", best$Alpha, best$MaxIters, best$Epochs_Run))
+cat(sprintf("VE_Train: %.4f | VE_Test: %.4f | Test_MSE: %.4f\n | Train_Mse : %.4f\n", best$VE_Train, best$VE_Test, best$Test_MSE, best$Train_MSE))
+cat(sprintf("Intercept b: %.6f\n", best$b))
+cat("Coefficients m (order = columns of X):\n")
+print(setNames(round(best$m, 6), colnames(X_train)))
+
+```
+Part B
+Q1
+```{r}
+
+# ============================================================
+# Multivariate OLS with statistical output (R base 'stats')
+# Raw predictors + raw response
+# Train: rows != 501:630 | Test: rows 501:630
+# ============================================================
+
+data_path <- "/Users/calvinkapral/Downloads/Concrete_Data.csv"  # change if needed
+df <- read.csv(data_path, header = TRUE, check.names = TRUE)
+
+# Match UCI order & explicit names
+colnames(df) <- c(
+  "Cement",
+  "Blast Furnace Slag",
+  "Fly Ash",
+  "Water",
+  "Superplasticizer",
+  "Coarse Aggregate",
+  "Fine Aggregate",
+  "Age",
+  "Concrete Compressive Strength"
+)
+
+# ---------- split ----------
+test_idx  <- 501:630
+train_df  <- df[-test_idx, ]
+test_df   <- df[ test_idx, ]
+
+y_train <- train_df[["Concrete Compressive Strength"]]
+y_test  <- test_df[["Concrete Compressive Strength"]]
+
+# ---------- fit OLS on TRAIN (raw X, raw y) ----------
+ols_fit <- lm(`Concrete Compressive Strength` ~ ., data = train_df)
+ols_sum <- summary(ols_fit)  # includes t-stats, p-values, R-squared, etc.
+
+# ---------- evaluation helpers ----------
+mse <- function(y, yhat) mean((y - yhat)^2)
+ve  <- function(y, yhat) { sse <- sum((y - yhat)^2); sst <- sum((y - mean(y))^2); 1 - sse/sst }
+
+# ---------- metrics ----------
+yhat_tr <- predict(ols_fit, newdata = train_df)
+yhat_te <- predict(ols_fit, newdata = test_df)
+
+train_mse <- mse(y_train, yhat_tr)
+test_mse  <- mse(y_test,  yhat_te)
+train_ve  <- ve(y_train,  yhat_tr)
+test_ve   <- ve(y_test,   yhat_te)
+
+# ---------- print key results ----------
+cat("\n=== OLS (stats::lm) on TRAIN, raw values ===\n")
+cat(sprintf("Train MSE: %.4f | Test MSE: %.4f\n", train_mse, test_mse))
+cat(sprintf("Train VE : %.4f | Test VE : %.4f\n\n", train_ve, test_ve))
+
+cat("Coefficient table (Estimate, Std. Error, t value, Pr(>|t|)):\n")
+print(coef(ols_sum))   # classic 4-column table with t-stats & p-values
+
+cat("\nModel stats:\n")
+cat(sprintf("Residual SE: %.4f on %d df\n", ols_sum$sigma, ols_sum$df[2]))
+cat(sprintf("Multiple R-squared: %.4f | Adjusted R-squared: %.4f\n",
+            ols_sum$r.squared, ols_sum$adj.r.squared))
+cat(sprintf("F-statistic: %.2f on %d and %d DF (p = %.3g)\n",
+            ols_sum$fstatistic["value"], ols_sum$fstatistic["numdf"], ols_sum$fstatistic["dendf"],
+            pf(ols_sum$fstatistic["value"], ols_sum$fstatistic["numdf"], ols_sum$fstatistic["dendf"], lower.tail = FALSE)))
+
+
+
+
+```
+
+```{r}
+
+# ============================================================
+# Multivariate Linear Regression with Standardized Predictors
+# (Part A preprocessing replicated)
+# ============================================================
+
+data_path <- "/Users/calvinkapral/Downloads/Concrete_Data.csv"
+df <- read.csv(data_path, header = TRUE, check.names = TRUE)
+
+# Rename columns to match UCI convention
+colnames(df) <- c(
+  "Cement", "Blast Furnace Slag", "Fly Ash", "Water",
+  "Superplasticizer", "Coarse Aggregate", "Fine Aggregate",
+  "Age", "Concrete Compressive Strength"
+)
+
+# Split into training and test sets
+test_idx <- 501:630
+train_df <- df[-test_idx, ]
+test_df  <- df[test_idx, ]
+
+# ---------------- Standardize predictors on TRAIN only ----------------
+X_train_raw <- train_df[, 1:8]
+mu  <- colMeans(X_train_raw)
+sdv <- apply(X_train_raw, 2, sd)
+sdv[sdv == 0] <- 1  # safety guard
+
+X_train_std <- as.data.frame(scale(X_train_raw, center = mu, scale = sdv))
+train_std_df <- cbind(X_train_std,
+                      `Concrete Compressive Strength` = train_df$`Concrete Compressive Strength`)
+
+# ---------------- Fit OLS model ----------------
+lm_std <- lm(`Concrete Compressive Strength` ~ ., data = train_std_df)
+summary(lm_std)
+
+
+
+```
+
+```{r}
+
+# ============================================================
+# Q2.5: Log-Transform Predictors (add +1 before log)
+# ============================================================
+
+data_path <- "/Users/calvinkapral/Downloads/Concrete_Data.csv"
+df <- read.csv(data_path, header = TRUE, check.names = TRUE)
+
+# Rename columns
+colnames(df) <- c(
+  "Cement", "Blast Furnace Slag", "Fly Ash", "Water",
+  "Superplasticizer", "Coarse Aggregate", "Fine Aggregate",
+  "Age", "Concrete Compressive Strength"
+)
+
+# Split into train/test
+test_idx <- 501:630
+train_df <- df[-test_idx, ]
+test_df  <- df[test_idx, ]
+
+# Log-transform predictors (add 1 to avoid log(0))
+log_train_df <- train_df
+log_train_df[, 1:8] <- log(train_df[, 1:8] + 1)
+
+# Fit OLS model
+lm_log <- lm(`Concrete Compressive Strength` ~ ., data = log_train_df)
+summary(lm_log)
+
+
+```
+
+
+
+```{r}
+
+
+# ============================================================
+# Visual A: Coefficient Significance Bar Chart (train OLS)
+# ============================================================
+
+library(ggplot2)
+
+# Fit OLS model on training data
+lm_fit <- lm(`Concrete Compressive Strength` ~ ., data = train_df)
+sm <- summary(lm_fit)
+
+# Build tidy coefficient table
+coef_tbl <- as.data.frame(coef(sm))
+coef_tbl$Term <- rownames(coef_tbl)
+rownames(coef_tbl) <- NULL
+names(coef_tbl) <- c("Estimate","Std.Error","t.value","p.value","Term")
+
+# Exclude intercept for clarity
+coef_tbl <- subset(coef_tbl, Term != "(Intercept)")
+
+# Compute –log10(p) for better scale
+coef_tbl$neglog10_p <- -log10(coef_tbl$p.value)
+coef_tbl$Direction  <- ifelse(coef_tbl$Estimate > 0, "Positive", "Negative")
+
+# Create bar chart
+p <- ggplot(coef_tbl, aes(x = reorder(Term, neglog10_p), y = neglog10_p, fill = Direction)) +
+  geom_col(width = 0.7) +
+  coord_flip() +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed", color = "gray40") +
+  geom_hline(yintercept = -log10(0.01), linetype = "dotted", color = "gray40") +
+  labs(
+    title = "Visual A — Coefficient Significance (–log10 p-values)",
+    x = "Feature",
+    y = expression(-log[10](p)),
+    caption = "Dashed = p = 0.05; Dotted = p = 0.01"
+  ) +
+  theme_minimal(base_size = 13) +
+  theme(legend.position = "none")
+
+print(p)
+
+ggsave("/Users/calvinkapral/Downloads/VisualA_significance_barplot.png",
+       plot = p, width = 8, height = 5, dpi = 300)
+```
+
+```{r}
+# ============================================================
+# Visual B — Coefficient Estimates with 95% Confidence Intervals
+# ============================================================
+
+library(ggplot2)
+
+# Use the same OLS model from before
+lm_fit <- lm(`Concrete Compressive Strength` ~ ., data = train_df)
+
+# Extract estimates & 95% CIs
+coef_df <- as.data.frame(confint(lm_fit))
+colnames(coef_df) <- c("Lower","Upper")
+coef_df$Term <- rownames(coef_df)
+coef_df$Estimate <- coef(lm_fit)
+coef_df <- subset(coef_df, Term != "(Intercept)")
+
+# Plot
+p2 <- ggplot(coef_df, aes(x = reorder(Term, Estimate), y = Estimate)) +
+  geom_point(size = 3, color = "steelblue") +
+  geom_errorbar(aes(ymin = Lower, ymax = Upper), width = 0.25, color = "gray40") +
+  coord_flip() +
+  theme_minimal(base_size = 13) +
+  labs(
+    title = "Visual B — Coefficient Magnitudes with 95% Confidence Intervals",
+    x = "Feature",
+    y = "Coefficient Estimate (Raw Scale)"
+  )
+
+print(p2)
+
+# Optional: save for your report
+ggsave("/Users/calvinkapral/Downloads/VisualB_coef_CI.png",
+       plot = p2, width = 8, height = 5, dpi = 300)
+
+
+
+```
+
+
+```{r}
+
+
+# ============================================================
+# Loss over Iterations (MSE vs. iteration plot)
+# ============================================================
+
+# Example gradient descent setup for illustration
+set.seed(1)
+x <- as.numeric(scale(train_df$Cement))
+y <- train_df$`Concrete Compressive Strength`
+
+# Initialize parameters
+m <- 0
+b <- 0
+alpha <- 0.001
+max_iter <- 2000
+
+# Track MSE values
+mse_values <- numeric(max_iter)
+
+for (i in 1:max_iter) {
+  y_hat <- m * x + b
+  error <- y_hat - y
+  
+  # Compute gradients
+  dm <- (2 / length(y)) * sum(x * error)
+  db <- (2 / length(y)) * sum(error)
+  
+  # Update parameters
+  m <- m - alpha * dm
+  b <- b - alpha * db
+  
+  # Record current MSE
+  mse_values[i] <- mean(error^2)
+}
+
+# Plot the learning curve
+plot(
+  1:max_iter, mse_values,
+  type = "l", lwd = 2, col = "steelblue",
+  main = " Loss over Iterations (MSE Decrease)",
+  xlab = "Iteration",
+  ylab = "Mean Squared Error"
+)
+abline(h = min(mse_values), col = "red", lty = 2)
+text(max_iter * 0.7, min(mse_values) + 2,
+     labels = sprintf("Final MSE = %.2f", min(mse_values)), col = "red")
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
